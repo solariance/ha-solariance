@@ -27,6 +27,7 @@ from .coordinator import (
     SolarianceCoordinator,
     WaitForSolariance,
     async_delete_entry_issues,
+    token_scope_issue_id,
 )
 from .irradiance import (
     IrradianceConfig,
@@ -96,7 +97,8 @@ def _schedule_upload(hass: HomeAssistant, entry: SolarianceConfigEntry,
 
     async def _upload(_now: datetime) -> None:
         await async_upload(hass, coordinator.client, entry.data[CONF_SYSTEM_ID], sensor,
-                           coordinator.upload_state, dt_util.utcnow())
+                           coordinator.upload_state, dt_util.utcnow(),
+                           entry_id=entry.entry_id, title=entry.title)
 
     entry.async_on_unload(
         async_track_time_change(hass, _upload, minute=UPLOAD_MINUTE, second=second))
@@ -132,11 +134,15 @@ def _schedule_irradiance(hass: HomeAssistant, entry: SolarianceConfigEntry,
 
 async def async_unload_entry(hass: HomeAssistant, entry: SolarianceConfigEntry) -> bool:
     """Unload a config entry. The paused notice goes with it (a reload sets
-    it again if the system is still paused); the system-gone issue stays
-    until the system answers or the entry is removed."""
+    it again if the system is still paused), and so does the token-scope
+    issue (a token changed under Reconfigure reloads the entry; the next
+    upload raises it again if the token still may only read); the
+    system-gone issue stays until the system answers or the entry is
+    removed."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         async_delete_entry_issues(hass, entry.entry_id, gone=False)
+        ir.async_delete_issue(hass, DOMAIN, token_scope_issue_id(entry.entry_id))
     return unloaded
 
 
@@ -144,3 +150,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: SolarianceConfigEntry) 
     """A removed entry's repair issues go with it."""
     async_delete_entry_issues(hass, entry.entry_id)
     ir.async_delete_issue(hass, DOMAIN, sensor_changed_issue_id(entry.entry_id))
+    ir.async_delete_issue(hass, DOMAIN, token_scope_issue_id(entry.entry_id))

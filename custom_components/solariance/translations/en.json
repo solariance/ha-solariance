@@ -308,6 +308,10 @@
           "entry_not_found": "This Solariance entry no longer exists."
         }
       }
+    },
+    "token_scope": {
+      "title": "{title}: the API token may not upload measured data",
+      "description": "Solariance refused the upload of measured data for “{title}”: its API token may only read. The forecast keeps working; the production and irradiance uploads pause, and Home Assistant asks again every 6 hours. To fix it, create a token with the permission “Read and upload measured data” at {token_url}. Then open Settings → Devices & services → Solariance, choose ⋮ next to “{title}” → Reconfigure, and paste the new token. This notice closes once the token is changed or Solariance takes an upload again."
     }
   }
 }

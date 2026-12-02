@@ -30,6 +30,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     LOGGER,
+    TOKEN_URL,
 )
 from .forecast import ForecastFormatError, SolarForecast, parse_power_forecast
 
@@ -113,6 +114,25 @@ def system_gone_issue_id(entry_id: str) -> str:
 def system_paused_issue_id(entry_id: str) -> str:
     """The (informational) repair issue that says an entry's system is paused."""
     return f"system_paused_{entry_id}"
+
+
+def token_scope_issue_id(entry_id: str) -> str:
+    """The repair issue that says an entry's API token may not upload
+    measured data (0.4.1). One per entry: both uploads use the same token."""
+    return f"token_scope_{entry_id}"
+
+
+@callback
+def async_create_token_scope_issue(hass: HomeAssistant, entry_id: str, title: str) -> None:
+    """An upload refused with 403 token_scope: the token may only read. Not
+    fixable in place: a new token, given in the entry's Reconfigure step,
+    reloads the entry, and the reload closes this issue. The forecast is not
+    affected (a read-only token may read it)."""
+    ir.async_create_issue(
+        hass, DOMAIN, token_scope_issue_id(entry_id),
+        is_fixable=False, severity=ir.IssueSeverity.WARNING,
+        translation_key="token_scope", learn_more_url=TOKEN_URL,
+        translation_placeholders={"title": title, "token_url": TOKEN_URL})
 
 
 @callback

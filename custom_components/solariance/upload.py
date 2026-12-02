@@ -13,11 +13,17 @@ HOW SOLARIANCE STORES IT. POST measured/production/upload with source
 the owner's own file) is kept, so re-sending the last 48 hours every hour costs
 nothing and fills what a restart missed.
 
-WHEN IT IS REFUSED, nothing is retried before the next hour and the state says
-why (diagnostics): no Upload/ReadWrite scope on the token (403 without a
-reason), the account has no measured-data opt-in or feature (403
-measured_opt_in_required / feature_required), a spent limit (429), or the
-server or network (logged once per change of state, never per hour).
+WHEN IT IS REFUSED, the state says why (diagnostics) and the log says it once
+per change of state, never per hour. A 403 -- no Upload/ReadWrite scope on the
+token (token_scope; older APIs sent no reason), no measured-data opt-in or
+feature (measured_opt_in_required / feature_required) -- cannot change by
+itself within the hour: the next REFUSED_RETRY (6 hours) send nothing (0.4.1;
+the 48 hours re-sent by every upload cover the gap). One for the token's scope
+also raises a repair issue (0.4.1), since only a new token fixes it; the next
+upload Solariance answers closes it, and so does a reload (a token changed under
+Reconfigure reloads the entry, and the reload asks again at the next hour). A
+spent limit (429), a revoked token (401), the server or the network: nothing
+before the next hour.
 """
 from __future__ import annotations
 
@@ -29,6 +35,7 @@ from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.const import UnitOfEnergy
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 
 from .api import (
     SolarianceApiClient,
@@ -38,7 +45,14 @@ from .api import (
     SolarianceRefusedError,
     SolarianceRequestError,
 )
-from .const import LOGGER, UPLOAD_HOURS, UPLOAD_SOURCE
+from .const import DOMAIN, LOGGER, UPLOAD_HOURS, UPLOAD_SOURCE
+from .coordinator import async_create_token_scope_issue, token_scope_issue_id
+
+# How long a 403 keeps the upload quiet (0.4.1; before, it asked every hour).
+REFUSED_RETRY = timedelta(hours=6)
+# The hourly run fires at the same second, not the same millisecond: a run
+# this close to its next attempt goes ahead instead of waiting an hour more.
+RETRY_SLACK = timedelta(minutes=1)
 
 
 @dataclass
@@ -51,12 +65,16 @@ class UploadState:
     reason: str | None = None
     hours_sent: int = 0
     stored: int = 0
+    next_attempt_utc: datetime | None = None   # a refusal's quiet time (0.4.1)
 
     def as_dict(self) -> dict[str, Any]:
-        return {"sensor": self.sensor,
-                "last_run_utc": None if self.last_run_utc is None else self.last_run_utc.isoformat(),
+        return {"sensor": self.sensor, "last_run_utc": _iso(self.last_run_utc),
                 "outcome": self.outcome, "reason": self.reason, "hours_sent": self.hours_sent,
-                "stored": self.stored}
+                "stored": self.stored, "next_attempt_utc": _iso(self.next_attempt_utc)}
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return None if moment is None else moment.isoformat()
 
 
 def _start(value: Any) -> datetime | None:
@@ -98,10 +116,16 @@ async def async_hourly_rows(hass: HomeAssistant, sensor: str, now: datetime) -> 
 
 
 async def async_upload(hass: HomeAssistant, client: SolarianceApiClient, system_id: str, sensor: str,
-                       state: UploadState, now: datetime) -> UploadState:
-    """One hourly run. Never raises: the state says what happened."""
+                       state: UploadState, now: datetime, *, entry_id: str | None = None,
+                       title: str = "") -> UploadState:
+    """One hourly run. Never raises: the state says what happened. With an
+    entry id, a refusal for the token's scope raises the entry's repair issue
+    and an answered upload closes it."""
+    now = now.astimezone(UTC)
+    if state.next_attempt_utc is not None and now < state.next_attempt_utc - RETRY_SLACK:
+        return state
     previous = (state.outcome, state.reason)
-    state.sensor, state.last_run_utc = sensor, now.astimezone(UTC)
+    state.sensor, state.last_run_utc, state.next_attempt_utc = sensor, now, None
     state.reason, state.hours_sent, state.stored = None, 0, 0
     try:
         values = hourly_values(await async_hourly_rows(hass, sensor, now))
@@ -110,13 +134,19 @@ async def async_upload(hass: HomeAssistant, client: SolarianceApiClient, system_
         else:
             answer = await client.async_upload_measured(payload(system_id, values))
             state.outcome, state.hours_sent, state.stored = "ok", len(values), answer.stored
+            if entry_id is not None:
+                ir.async_delete_issue(hass, DOMAIN, token_scope_issue_id(entry_id))
     except SolarianceAuthError:
         state.outcome = "auth"
     except SolarianceRateLimitError:
         state.outcome = "rate_limited"
     except SolarianceRefusedError as err:
-        # No reason: the token's scope (ReadOnly). Otherwise the account's.
+        # token_scope (older APIs: no reason): the token may only read.
+        # Otherwise the account's. Neither changes within the hour.
         state.outcome, state.reason = "refused", err.reason or "token_scope"
+        state.next_attempt_utc = now + REFUSED_RETRY
+        if state.reason == "token_scope" and entry_id is not None:
+            async_create_token_scope_issue(hass, entry_id, title)
     except SolarianceRequestError as err:
         state.outcome, state.reason = "failed", err.reason
     except SolarianceError as err:
@@ -134,9 +164,11 @@ def _log_change(system_id: str, sensor: str, state: UploadState) -> None:
         return
     hint = {
         "token_scope": "the API token needs the permission 'Read and upload measured data' "
-                       "(or 'Read and write')",
+                       "(or 'Read and write'); see Settings > Repairs",
         "measured_opt_in_required": "the Solariance account has not opted in to measured data",
         "feature_required": "measured data is not switched on for the Solariance account",
     }.get(state.reason or "", state.reason or "")
-    LOGGER.warning("Solariance upload for %s from %s: %s%s. Trying again next hour.", system_id, sensor,
-                   state.outcome, f" ({hint})" if hint else "")
+    then = ("next hour" if state.next_attempt_utc is None
+            else f"in {round(REFUSED_RETRY.total_seconds() / 3600)} h")
+    LOGGER.warning("Solariance upload for %s from %s: %s%s. Trying again %s.", system_id, sensor,
+                   state.outcome, f" ({hint})" if hint else "", then)
