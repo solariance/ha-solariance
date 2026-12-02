@@ -37,7 +37,9 @@ irradiance_uploads_off) or the account lacks the feature (403
 feature_required; the log and the diagnostics name which one: measured_data,
 the plan has no measured data at all, or ai_irradiance, the irradiance upload
 itself) -> INFO, next try in 6 hours; no measured-data opt-in, no
-Upload scope, a paused system -> WARNING, 6 hours; 429 -> its Retry-After
+Upload scope, a paused system -> WARNING, 6 hours, and no Upload scope also
+raises the entry's token-scope repair issue (0.4.1; shared with the production
+upload, closed by the next upload Solariance answers or a reload); 429 -> its Retry-After
 (1 minute to 6 hours, 1 hour without one); 401 or another 4xx -> 1 hour; 409
 sensor_changed -> a repair issue whose fix starts a new id, and no upload
 until then; a server or network error -> the next run. A 200 whose series
@@ -98,6 +100,7 @@ from .const import (
     PLANE_MODULE,
     UPLOAD_SOURCE,
 )
+from .coordinator import async_create_token_scope_issue, token_scope_issue_id
 
 # W/m² per unit of what the statistics are kept in. "W/m2" is how some
 # integrations spell it. 1 BTU/(h⋅ft²) = 1055.05585262 J / 3600 s / 0.09290304 m².
@@ -140,7 +143,7 @@ _HINTS = {
     "irradiance_uploads_off": "Solariance does not take irradiance uploads yet",
     "feature_required": "irradiance uploads are not part of the Solariance account yet",
     "token_scope": "the API token needs the permission 'Read and upload measured data' "
-                   "(or 'Read and write')",
+                   "(or 'Read and write'); see Settings > Repairs",
     "measured_opt_in_required": "the Solariance account has not opted in to measured data",
     "system_locked": "the system is paused by the account's plan",
     "not_owner": "the system is not in the token's account",
@@ -485,6 +488,8 @@ class IrradianceUploader:
             else:
                 answer = await self.client.async_upload_irradiance(
                     payload(self.system_id, config, values))
+                # Answered: the token may upload, whatever the series' fate.
+                ir.async_delete_issue(self.hass, DOMAIN, token_scope_issue_id(self.entry_id))
                 state.values_sent = len(values)
                 state.stored, state.kept = answer.stored, answer.kept
                 state.replaced, state.rejected = answer.replaced, answer.rejected
@@ -512,9 +517,12 @@ class IrradianceUploader:
         except SolarianceSystemPausedError:
             self._quiet(now, REFUSED_RETRY, "refused", "system_locked")
         except SolarianceRefusedError as err:
-            # No reason: the token's scope (ReadOnly). Otherwise the account's.
+            # token_scope (older APIs: no reason): the token may only read.
+            # Otherwise the account's.
             self._quiet(now, REFUSED_RETRY, "refused", err.reason or "token_scope")
             state.feature = err.feature
+            if state.reason == "token_scope":
+                async_create_token_scope_issue(self.hass, self.entry_id, self.title)
         except SolarianceRequestError as err:
             if err.status == 409 and err.reason == "sensor_changed":
                 self._sensor_changed()

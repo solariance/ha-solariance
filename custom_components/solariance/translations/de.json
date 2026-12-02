@@ -308,6 +308,10 @@
           "entry_not_found": "Dieser Solariance-Eintrag existiert nicht mehr."
         }
       }
+    },
+    "token_scope": {
+      "title": "{title}: API-Token darf keine Messdaten hochladen",
+      "description": "Solariance hat den Upload von Messdaten für „{title}“ abgelehnt: Der API-Token darf nur lesen. Die Prognose läuft weiter; die Uploads von Erzeugung und Einstrahlung pausieren, und Home Assistant fragt alle 6 Stunden erneut. So beheben Sie es: Erstellen Sie unter {token_url} einen Token mit der Berechtigung „Lesen und Messdaten hochladen“. Öffnen Sie dann Einstellungen → Geräte & Dienste → Solariance, wählen Sie bei „{title}“ ⋮ → Neu konfigurieren und fügen Sie den neuen Token ein. Dieser Hinweis schließt sich, sobald der Token geändert ist oder Solariance wieder einen Upload annimmt."
     }
   }
 }

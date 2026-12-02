@@ -154,7 +154,11 @@ the one your Energy dashboard uses) under Settings → Devices & services → So
   write*; a read-only token cannot upload) and the measured-data opt-in in your Solariance account.
   Measured data is a beta and not yet part of every plan: an account without it is refused
   (`feature_required`). Until then the upload is refused, the integration says why in its
-  diagnostics and the log (once, not every hour), and the forecast sensors keep working.
+  diagnostics and the log (once, not every hour), asks again every 6 hours (since 0.4.1; every
+  upload re-sends 48 hours, so nothing is lost), and the forecast sensors keep working.
+- With a read-only token, a repair issue *the API token may not upload measured data* appears under
+  Settings → Repairs (since 0.4.1). Create a token with **Read and upload measured data** and paste
+  it under **Reconfigure** (see [Setup](#setup)); the issue closes with the reload.
 - Leave the field empty to switch the upload off.
 
 ## Upload an irradiance sensor (optional)
@@ -192,7 +196,8 @@ reads Home Assistant's 5-minute statistics.
   the log (as information, not as an error) and asks again every 6 hours. The log and the
   diagnostics (`feature`) name what the account lacks: `measured_data` (no measured data at all)
   or `ai_irradiance` (the irradiance upload itself). Other refusals are kept quiet the same way
-  (the diagnostics show the next attempt). If Solariance reports that the id already has values
+  (the diagnostics show the next attempt); a read-only token also raises the repair issue *the API
+  token may not upload measured data*, as for the production upload. If Solariance reports that the id already has values
   with another position, a repair issue *irradiance sensor id taken* appears: submitting it
   continues under a new id.
 - None of this affects the forecast sensors or the production upload. Leave the field empty to
@@ -215,6 +220,12 @@ as long as the API asks, and the sensors show *unavailable* meanwhile.
   expected time; otherwise it retries at the next update.
 - **Re-authentication requested**: the token was revoked or expired. Create a new one and paste it in
   the repair dialog.
+- **"The API token may not upload measured data"** (a repair issue, since 0.4.1): the token is
+  read-only, so the production or irradiance upload is refused; the forecast keeps working. Create a
+  token with the permission **Read and upload measured data** at
+  [solariance.de/user/entwickler](https://www.solariance.de/user/entwickler/), then Settings →
+  Devices & services → Solariance → the entry's ⋮ menu → **Reconfigure**, and paste it. The issue
+  closes with the reload; until then the integration asks again every 6 hours.
 - **"Solariance has paused this system"** (also shown under Settings → Repairs as *Solariance system
   paused*): the account has more systems, or a larger one, than its plan covers. The token is fine;
   change the plan or remove a system at solariance.de. The integration checks again every hour, and

@@ -36,6 +36,7 @@ from custom_components.solariance.const import (
     CONF_UPLOAD_SENSOR,
     DOMAIN,
 )
+from custom_components.solariance.coordinator import token_scope_issue_id
 from custom_components.solariance.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import NOW, SYSTEM_ID, TOKEN, envelope, make_payload
@@ -305,6 +306,11 @@ def _rejected(reason):
      "refused", "measured_opt_in_required", timedelta(hours=6), logging.WARNING),
     ({"status": 403, "json": {"code": 403, "message": "ReadOnly", "data": None}},
      "refused", "token_scope", timedelta(hours=6), logging.WARNING),
+    # The live API's body since 0.4.1's backend change (auth_utils._token_scope_refusal).
+    ({"status": 403, "json": {"code": 403, "message": "This token is read-only (ReadOnly). ...",
+                              "data": {"reason": "token_scope", "permission": "ReadOnly",
+                                       "needed": "Upload"}}},
+     "refused", "token_scope", timedelta(hours=6), logging.WARNING),
     ({"status": 429, "headers": {"Retry-After": "900"}},
      "rate_limited", None, timedelta(minutes=15), logging.WARNING),
     ({"status": 429}, "rate_limited", None, timedelta(hours=1), logging.WARNING),
@@ -324,7 +330,11 @@ async def test_a_refusal_keeps_quiet_for_its_time_and_logs_once(hass, aioclient_
     assert up.state.next_attempt_utc == t + quiet
     records = [r for r in caplog.records if "irradiance upload" in r.getMessage()]
     assert len(records) == 1 and records[0].levelno == level
-    assert not ir.async_get(hass).issues, "no repair issue for a refusal"
+    issues = set(ir.async_get(hass).issues)
+    if reason == "token_scope":
+        assert issues == {(DOMAIN, token_scope_issue_id(ENTRY_ID))}, "only a new token fixes it"
+    else:
+        assert not issues, "no repair issue for a refusal Home Assistant cannot fix"
     # Every run before the quiet time is over sends nothing.
     step = t
     while step + timedelta(minutes=10) < t + quiet:
@@ -411,6 +421,19 @@ async def test_sensor_changed_raises_one_repair_issue_and_stops(hass, aioclient_
     for minutes in (10, 20, 60 * 7):
         await _run(up, aioclient_mock, NOW_UTC + timedelta(minutes=minutes))
         assert _posts(aioclient_mock) == [], "the same id cannot work: nothing until reconfigured"
+
+
+@pytest.mark.parametrize("answer", [{"json": envelope({"totals": {"stored": 1}})},
+                                    _rejected("nothing_valid")])
+async def test_an_answered_upload_closes_the_token_scope_issue(hass, aioclient_mock, answer):
+    """Answered at all, even with a rejected series: the token may upload."""
+    up = _uploader(hass)
+    await _run(up, aioclient_mock, NOW_UTC, status=403,
+               json={"code": 403, "data": {"reason": "token_scope", "permission": "ReadOnly"}})
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, token_scope_issue_id(ENTRY_ID))
+    assert issue is not None and issue.translation_placeholders["title"] == "Roof"
+    await _run(up, aioclient_mock, NOW_UTC + timedelta(hours=6), **answer)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, token_scope_issue_id(ENTRY_ID)) is None
 
 
 async def test_a_stored_upload_closes_a_sensor_changed_issue(hass, aioclient_mock):
@@ -519,6 +542,8 @@ async def test_a_token_changed_by_reconfigure_ends_a_token_refusal(hass, freezer
         await _fire(hass, freezer, hour + timedelta(minutes=minutes[0], seconds=second))
         status = (await async_get_config_entry_diagnostics(hass, entry))["irradiance_upload"]
         assert (status["outcome"], status["reason"]) == ("refused", "token_scope")
+        issue_id = token_scope_issue_id(entry.entry_id)
+        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
 
         aioclient_mock.clear_requests()
         aioclient_mock.get(f"{API_BASE}/system/list", json=envelope({"systems": [
@@ -530,6 +555,7 @@ async def test_a_token_changed_by_reconfigure_ends_a_token_refusal(hass, freezer
             result["flow_id"], {CONF_API_TOKEN: "upload-token"})
         assert result["reason"] == "reconfigure_successful"
         await hass.async_block_till_done()
+        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None, "closed by the reload"
         await _fire(hass, freezer, hour + timedelta(minutes=minutes[1], seconds=second))
     (post,) = _irradiance_posts(aioclient_mock)
     assert post[3]["Authorization"] == "Bearer upload-token"
