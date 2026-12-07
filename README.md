@@ -4,6 +4,8 @@ PV production forecasts for your [Solariance](https://www.solariance.de) systems
 sensors for today, tomorrow and the next days, the forecast curve on the **Energy dashboard**, and an
 action that finds the best time to run a device on solar power.
 
+![Solariance forecast sensors on a Home Assistant entities card: production today, remaining today, production tomorrow, power now, peak power and peak time tomorrow, production start and end today](https://raw.githubusercontent.com/solariance/ha-solariance/main/docs/forecast-card.png)
+
 ## Requirements
 
 - Home Assistant 2026.9 or newer
