@@ -104,15 +104,23 @@ def payload(system_id: str, values: list[list[Any]]) -> dict[str, Any]:
             "source": UPLOAD_SOURCE, "series": [{"system_id": system_id, "values": values}]}
 
 
-async def async_hourly_rows(hass: HomeAssistant, sensor: str, now: datetime) -> list[dict[str, Any]]:
-    """The recorder's hourly statistics of `sensor` for the last UPLOAD_HOURS
-    full hours before `now`."""
-    end = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
-    start = end - timedelta(hours=UPLOAD_HOURS)
+async def async_period_rows(hass: HomeAssistant, sensor: str, start: datetime,
+                            end: datetime) -> list[dict[str, Any]]:
+    """The recorder's hourly statistics of `sensor` from `start` to `end`:
+    the `change` of each full hour, in kWh. Long-term statistics are never
+    purged, so this reaches as far back as the sensor has existed (the history
+    backfill, history.py)."""
     stats = await get_instance(hass).async_add_executor_job(
         statistics_during_period, hass, start, end, {sensor}, "hour",
         {"energy": UnitOfEnergy.KILO_WATT_HOUR}, {"change"})
     return list(stats.get(sensor, []))
+
+
+async def async_hourly_rows(hass: HomeAssistant, sensor: str, now: datetime) -> list[dict[str, Any]]:
+    """The recorder's hourly statistics of `sensor` for the last UPLOAD_HOURS
+    full hours before `now`."""
+    end = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    return await async_period_rows(hass, sensor, end - timedelta(hours=UPLOAD_HOURS), end)
 
 
 async def async_upload(hass: HomeAssistant, client: SolarianceApiClient, system_id: str, sensor: str,

@@ -32,6 +32,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant,
         },
         # The production upload (0.3): None while no sensor is chosen.
         "upload": None if coordinator.upload_state is None else coordinator.upload_state.as_dict(),
+        # The history backfill (0.5): where the walk through the sensor's past
+        # stands; None while it is off or not answered.
+        "upload_history": None if coordinator.history is None
+        else coordinator.history.state.as_dict(),
         # The irradiance upload (0.3): None while no irradiance sensor is chosen.
         "irradiance_upload": None if coordinator.irradiance is None
         else coordinator.irradiance.state.as_dict(),

@@ -163,6 +163,29 @@ the one your Energy dashboard uses) under Settings → Devices & services → So
   it under **Reconfigure** (see [Setup](#setup)); the issue closes with the reload.
 - Leave the field empty to switch the upload off.
 
+### The sensor's past readings (since 0.5)
+
+Home Assistant keeps the hourly statistics of an energy sensor for as long as the sensor exists.
+With **Also send this sensor's past readings once** ticked (the default when you choose a sensor),
+the integration sends them to Solariance once, up to 400 days back, so the calibration can start
+from the past days instead of waiting for new ones.
+
+- It starts a minute after the options are saved and sends the newest hours first, 50 days per
+  request, 30 seconds apart: eight requests in about five minutes. A span without statistics
+  (before the sensor existed) is skipped without a request.
+- Solariance fills only hours it does not have, takes nothing older than 400 days and keeps
+  uploaded readings for 400 days.
+- Where it stands is kept in Home Assistant, so a restart goes on where it stopped and a finished
+  backfill never runs again. Choosing another sensor sends that sensor's past. The diagnostics
+  download shows it under `upload_history` (hours sent, how many were new, when it finished).
+- If Solariance refuses a request (a read-only token, the hourly limit, no network), the backfill
+  waits and goes on after the next hourly upload that Solariance answers.
+- **If you uploaded before 0.5**, nothing of the past is sent on the update. A repair notice
+  *also send past production readings?* under Settings → Repairs asks once; it has the same
+  checkbox, and either answer closes it.
+- Untick the box under Configure to send only the hours from now on. Readings already at
+  Solariance stay there; you can delete them in your Solariance account.
+
 ## Upload an irradiance sensor (optional)
 
 Since 0.3 the integration can also send what an irradiance sensor on your roof or in your garden
@@ -251,7 +274,8 @@ Delete the integration under Settings → Devices & services, then revoke the to
 The integration talks only to `api.solariance.de` with your token. The token is stored in Home
 Assistant's configuration. Without an upload sensor nothing else leaves your Home Assistant; with
 one, that sensor's hourly energy (kWh per hour, nothing else) goes to Solariance once an hour, for
-your own system's calibration. With an irradiance sensor, its 5-minute means in W/m², the plane,
+your own system's calibration. With the past readings ticked (the default, see above), the same
+hourly values of up to the last 400 days go there once as well. With an irradiance sensor, its 5-minute means in W/m², the plane,
 tilt, azimuth and type you entered, and an id derived from the entity (not its name) go to
 Solariance every 10 minutes, for your own system's forecast.
 

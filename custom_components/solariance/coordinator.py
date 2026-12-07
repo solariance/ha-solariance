@@ -166,6 +166,9 @@ class SolarianceCoordinator(DataUpdateCoordinator[SolarForecast]):
         self.forecast_state = ForecastState()
         # The production upload (0.3); None while no sensor is chosen.
         self.upload_state = None
+        # The history backfill (0.5, a HistoryBackfill); None while it is off,
+        # no sensor is chosen or the entry has not answered the notice yet.
+        self.history = None
         # The irradiance upload (0.3, an IrradianceUploader); None while no
         # irradiance sensor is chosen.
         self.irradiance = None

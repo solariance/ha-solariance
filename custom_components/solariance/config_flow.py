@@ -10,6 +10,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
     NumberSelector,
@@ -41,6 +42,7 @@ from .const import (
     CONF_IRRADIANCE_TYPE,
     CONF_SCAN_INTERVAL,
     CONF_SYSTEM_ID,
+    CONF_UPLOAD_HISTORY,
     CONF_UPLOAD_SENSOR,
     DEFAULT_IRRADIANCE_AZIMUTH,
     DEFAULT_IRRADIANCE_TILT,
@@ -186,7 +188,10 @@ class SolarianceConfigFlow(ConfigFlow, domain=DOMAIN):
 class SolarianceOptionsFlow(OptionsFlowWithReload):
     """How often the forecast is fetched, (0.3) the energy sensor whose
     production is uploaded every hour and (0.3) the irradiance sensor whose
-    5-minute means are uploaded every 10 minutes -- neither by default. A
+    5-minute means are uploaded every 10 minutes -- neither by default. With
+    an energy sensor, (0.5) whether its past readings are sent once as well
+    (history.py): ticked unless the entry says otherwise, and stored only
+    with a sensor, so an entry without one holds no answer. A
     change takes effect through Home Assistant's own reload after the flow;
     an update listener doing the same is deprecated (it breaks in Home
     Assistant 2026.12) and made re-authentication log a warning.
@@ -207,6 +212,7 @@ class SolarianceOptionsFlow(OptionsFlowWithReload):
             self._options = {CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
             if user_input.get(CONF_UPLOAD_SENSOR):
                 self._options[CONF_UPLOAD_SENSOR] = user_input[CONF_UPLOAD_SENSOR]
+                self._options[CONF_UPLOAD_HISTORY] = bool(user_input.get(CONF_UPLOAD_HISTORY, True))
             irradiance = user_input.get(CONF_IRRADIANCE_SENSOR)
             if not irradiance:
                 return self.async_create_entry(data=self._options)
@@ -230,6 +236,9 @@ class SolarianceOptionsFlow(OptionsFlowWithReload):
                 vol.Optional(CONF_UPLOAD_SENSOR, description={"suggested_value": sensor}):
                     EntitySelector(EntitySelectorConfig(domain="sensor",
                                                         device_class=SensorDeviceClass.ENERGY)),
+                vol.Required(CONF_UPLOAD_HISTORY,
+                             default=bool(current_options.get(CONF_UPLOAD_HISTORY, True))):
+                    BooleanSelector(),
                 # Irradiance only: an illuminance sensor (lux) is not offered.
                 vol.Optional(CONF_IRRADIANCE_SENSOR, description={"suggested_value": irradiance}):
                     EntitySelector(EntitySelectorConfig(domain="sensor",

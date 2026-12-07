@@ -35,6 +35,13 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+@pytest.fixture(autouse=True)
+def storage(hass_storage):
+    """Keep .storage in memory for every test: the history backfill (0.5)
+    stores where it stands, and a test must not leave a file behind."""
+    return hass_storage
+
+
 def power_w(local: datetime, peak_w: float) -> float:
     """A clear-sky bell from 05:00 to 21:00, peaking at 13:00 local."""
     hour = local.hour + local.minute / 60

@@ -44,6 +44,26 @@ UPLOAD_HOURS = 48
 UPLOAD_MINUTE = 7
 UPLOAD_SOURCE = "ha_sensor"
 
+# The history backfill (0.5): ONCE per entry and sensor, the same hourly
+# statistics as far back as Solariance takes them (400 days), so the forecast
+# has the system's past and not only what comes from now on. Sent newest
+# first, HISTORY_CHUNK_DAYS days per request (1,200 values; the route takes
+# 50,000), HISTORY_PAUSE apart: eight requests in about five minutes, of the
+# 120 an hour the upload route allows per account. Fill-only like the hourly
+# upload, so a second run stores nothing. On by default where the options name
+# a sensor (CONF_UPLOAD_HISTORY); an entry that uploaded before 0.5 has no
+# answer stored and is asked once, by a repair notice. HISTORY_MARGIN keeps
+# the oldest hour inside Solariance's window while the requests are under way;
+# a chunk Solariance refuses as a request (a 4xx that is not the token, the
+# plan or the limit) is tried HISTORY_CHUNK_TRIES times, then left out.
+CONF_UPLOAD_HISTORY = "upload_history"
+HISTORY_DAYS = 400
+HISTORY_CHUNK_DAYS = 50
+HISTORY_START_DELAY = timedelta(seconds=60)
+HISTORY_PAUSE = timedelta(seconds=30)
+HISTORY_MARGIN = timedelta(hours=2)
+HISTORY_CHUNK_TRIES = 3
+
 # Upload of an irradiance sensor (0.3): the 5-minute means of the chosen
 # sensor (device class irradiance, W/m²; never an illuminance sensor in lux)
 # from the recorder's short-term statistics go to POST
