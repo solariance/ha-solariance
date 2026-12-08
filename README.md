@@ -9,7 +9,9 @@ action that finds the best time to run a device on solar power.
 ## Requirements
 
 - Home Assistant 2026.9 or newer
-- A Solariance account with at least one PV system (the free plan works)
+- A Solariance account with at least one PV system (the free plan works). Solariance forecasts PV
+  systems in Europe (47 countries, from Portugal to Finland and Turkey); the Canary Islands, the
+  Azores, the far north of Norway and places outside Europe have no forecast.
 - A personal API token: [solariance.de/user/entwickler](https://www.solariance.de/user/entwickler/)
   (account page → Developer → Manage API Tokens). *Read only* is enough for the forecast. The two
   optional uploads need the permission *Read and upload measured data* (German: *Lesen und Messdaten
