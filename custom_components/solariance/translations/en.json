@@ -57,11 +57,13 @@
         "data": {
           "scan_interval": "Update the forecast every",
           "upload_sensor": "Upload the production of this sensor (optional)",
+          "upload_history": "Also send this sensor's past readings once (up to 400 days)",
           "irradiance_sensor": "Upload the irradiance of this sensor (optional)"
         },
         "data_description": {
           "scan_interval": "The forecast changes with each weather model run, a few times a day. Free and Plus accounts share 30 forecast requests per hour with the Solariance app.",
           "upload_sensor": "Your PV production energy sensor (kWh, total increasing). Every hour the last 48 hourly values go to Solariance to calibrate your forecast. Solariance only fills hours it does not have, so it never replaces what you uploaded yourself. Needs an API token with the permission “Read and upload measured data” (or “Read and write”) and the measured-data opt-in in your Solariance account.",
+          "upload_history": "Home Assistant has kept this sensor's hourly values since the sensor exists. With this ticked they go to Solariance once, newest first, in a few requests over about five minutes, so the calibration of your forecast can start from the past days instead of waiting for new ones. Solariance only fills hours it does not have and keeps uploaded readings for 400 days. Only used when a sensor is chosen above; untick it to send only the hours from now on.",
           "irradiance_sensor": "A sensor that measures solar irradiance in W/m² (a pyranometer, a reference cell or a weather station; light sensors in lux do not qualify). Every 10 minutes its 5-minute means of the last 2 hours go to Solariance, once an hour those of the last 48 hours, to sharpen your system's forecast. Solariance only fills values it does not have yet. Needs an API token with the permission “Read and upload measured data” (or “Read and write”) and the measured-data opt-in in your Solariance account. Leave empty to switch it off."
         }
       },
@@ -312,6 +314,23 @@
     "token_scope": {
       "title": "{title}: the API token may not upload measured data",
       "description": "Solariance refused the upload of measured data for “{title}”: its API token may only read. The forecast keeps working; the production and irradiance uploads pause, and Home Assistant asks again every 6 hours. To fix it, create a token with the permission “Read and upload measured data” at {token_url}. Then open Settings → Devices & services → Solariance, choose ⋮ next to “{title}” → Reconfigure, and paste the new token. This notice closes once the token is changed or Solariance takes an upload again."
+    },
+    "upload_history": {
+      "title": "{title}: also send past production readings?",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Send past readings to Solariance",
+            "description": "“{title}” uploads the production of {sensor} every hour. New in this version: the integration can also send that sensor's past hourly values once, up to {days} days back, so the calibration of your forecast can start from the past days instead of waiting for new ones. Nothing of the past has been sent yet. Solariance only fills hours it does not have and keeps uploaded readings for {days} days. Leave the box ticked and submit to send them, or untick it to keep sending only the hours from now on. You can change this later under Configure.",
+            "data": {
+              "upload_history": "Also send this sensor's past readings once (up to 400 days)"
+            }
+          }
+        },
+        "abort": {
+          "entry_not_found": "This Solariance entry no longer exists."
+        }
+      }
     }
   }
 }

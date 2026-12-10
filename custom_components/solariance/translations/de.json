@@ -57,11 +57,13 @@
         "data": {
           "scan_interval": "Prognose aktualisieren alle",
           "upload_sensor": "Erzeugung dieses Sensors hochladen (optional)",
+          "upload_history": "Auch die bisherigen Werte dieses Sensors einmalig senden (bis zu 400 Tage)",
           "irradiance_sensor": "Einstrahlung dieses Sensors hochladen (optional)"
         },
         "data_description": {
           "scan_interval": "Die Prognose ändert sich mit jedem Lauf des Wettermodells, einige Male am Tag. Free- und Plus-Konten teilen sich 30 Prognoseabfragen pro Stunde mit der Solariance-App.",
           "upload_sensor": "Ihr Energiesensor der PV-Erzeugung (kWh, steigend). Jede Stunde gehen die letzten 48 Stundenwerte an Solariance, um Ihre Prognose zu kalibrieren. Solariance füllt nur Stunden, die es noch nicht hat, und ersetzt nie, was Sie selbst hochgeladen haben. Benötigt einen API-Token mit der Berechtigung „Lesen und Messdaten hochladen“ (oder „Lese-/Schreibberechtigung“) und die Einwilligung für Messdaten in Ihrem Solariance-Konto.",
+          "upload_history": "Home Assistant bewahrt die Stundenwerte dieses Sensors auf, seit es ihn gibt. Mit diesem Haken gehen sie einmalig an Solariance, die neuesten zuerst, in wenigen Anfragen über etwa fünf Minuten. So kann die Kalibrierung Ihrer Prognose mit den vergangenen Tagen beginnen, statt auf neue zu warten. Solariance füllt nur Stunden, die es noch nicht hat, und bewahrt hochgeladene Messwerte 400 Tage auf. Gilt nur, wenn oben ein Sensor gewählt ist; ohne Haken werden nur die Stunden ab jetzt gesendet.",
           "irradiance_sensor": "Ein Sensor, der die Sonneneinstrahlung in W/m² misst (Pyranometer, Referenzzelle oder Wetterstation; Helligkeitssensoren in Lux eignen sich nicht). Alle 10 Minuten gehen seine 5-Minuten-Mittelwerte der letzten 2 Stunden an Solariance, einmal pro Stunde die der letzten 48 Stunden, um die Prognose Ihrer Anlage zu schärfen. Solariance ergänzt nur Werte, die es noch nicht hat. Benötigt einen API-Token mit der Berechtigung „Lesen und Messdaten hochladen“ (oder „Lese-/Schreibberechtigung“) und die Einwilligung für Messdaten in Ihrem Solariance-Konto. Lassen Sie das Feld leer, um den Upload auszuschalten."
         }
       },
@@ -312,6 +314,23 @@
     "token_scope": {
       "title": "{title}: API-Token darf keine Messdaten hochladen",
       "description": "Solariance hat den Upload von Messdaten für „{title}“ abgelehnt: Der API-Token darf nur lesen. Die Prognose läuft weiter; die Uploads von Erzeugung und Einstrahlung pausieren, und Home Assistant fragt alle 6 Stunden erneut. So beheben Sie es: Erstellen Sie unter {token_url} einen Token mit der Berechtigung „Lesen und Messdaten hochladen“. Öffnen Sie dann Einstellungen → Geräte & Dienste → Solariance, wählen Sie bei „{title}“ ⋮ → Neu konfigurieren und fügen Sie den neuen Token ein. Dieser Hinweis schließt sich, sobald der Token geändert ist oder Solariance wieder einen Upload annimmt."
+    },
+    "upload_history": {
+      "title": "{title}: auch bisherige Erzeugungswerte senden?",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Bisherige Werte an Solariance senden",
+            "description": "„{title}“ lädt stündlich die Erzeugung von {sensor} hoch. Neu in dieser Version: Die Integration kann auch die bisherigen Stundenwerte dieses Sensors einmalig senden, bis zu {days} Tage zurück. So kann die Kalibrierung Ihrer Prognose mit den vergangenen Tagen beginnen, statt auf neue zu warten. Bisher wurde nichts aus der Vergangenheit gesendet. Solariance füllt nur Stunden, die es noch nicht hat, und bewahrt hochgeladene Messwerte {days} Tage auf. Lassen Sie den Haken gesetzt und senden Sie ab, um die Werte zu übertragen, oder entfernen Sie ihn, um weiterhin nur die Stunden ab jetzt zu senden. Sie können das später unter „Konfigurieren“ ändern.",
+            "data": {
+              "upload_history": "Auch die bisherigen Werte dieses Sensors einmalig senden (bis zu 400 Tage)"
+            }
+          }
+        },
+        "abort": {
+          "entry_not_found": "Dieser Solariance-Eintrag existiert nicht mehr."
+        }
+      }
     }
   }
 }

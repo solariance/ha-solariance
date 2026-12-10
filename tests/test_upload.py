@@ -18,6 +18,7 @@ from custom_components.solariance.const import (
     CONF_API_TOKEN,
     CONF_SCAN_INTERVAL,
     CONF_SYSTEM_ID,
+    CONF_UPLOAD_HISTORY,
     CONF_UPLOAD_SENSOR,
     DOMAIN,
     TOKEN_URL,
@@ -203,7 +204,9 @@ async def test_the_options_choose_the_sensor_or_none(hass, freezer, aioclient_mo
     assert CONF_UPLOAD_SENSOR in result["data_schema"].schema
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_SCAN_INTERVAL: "30", CONF_UPLOAD_SENSOR: SENSOR})
-    assert entry.options == {CONF_SCAN_INTERVAL: 30, CONF_UPLOAD_SENSOR: SENSOR}
+    # 0.5: with a sensor, the past readings are ticked by default (test_history.py).
+    assert entry.options == {CONF_SCAN_INTERVAL: 30, CONF_UPLOAD_SENSOR: SENSOR,
+                             CONF_UPLOAD_HISTORY: True}
     await hass.async_block_till_done()
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {CONF_SCAN_INTERVAL: "60"})

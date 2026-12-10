@@ -17,6 +17,7 @@ from .const import (
     CONF_API_TOKEN,
     CONF_IRRADIANCE_SENSOR,
     CONF_SYSTEM_ID,
+    CONF_UPLOAD_HISTORY,
     CONF_UPLOAD_SENSOR,
     DOMAIN,
     LOGGER,
@@ -28,6 +29,12 @@ from .coordinator import (
     WaitForSolariance,
     async_delete_entry_issues,
     token_scope_issue_id,
+)
+from .history import (
+    HistoryBackfill,
+    async_create_history_issue,
+    async_forget,
+    history_issue_id,
 )
 from .irradiance import (
     IrradianceConfig,
@@ -78,17 +85,49 @@ async def async_setup_entry(hass: HomeAssistant, entry: SolarianceConfigEntry) -
 
     entry.async_on_unload(
         async_track_time_change(hass, _recompute, minute=(0, 15, 30, 45), second=5))
+    await _async_prepare_history(hass, entry, coordinator)
     _schedule_upload(hass, entry, coordinator)
     _schedule_irradiance(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
+async def _async_prepare_history(hass: HomeAssistant, entry: SolarianceConfigEntry,
+                                 coordinator: SolarianceCoordinator) -> None:
+    """The history backfill (0.5, history.py), when the options name an energy
+    sensor. Three cases by what the entry holds for CONF_UPLOAD_HISTORY:
+
+      on        the walk starts, or goes on where a restart stopped it; a
+                finished one does nothing
+      off       nothing is sent, and the stored walk is removed (so is it
+                without a sensor): switching it on again sends the past anew
+      no answer the entry uploaded before 0.5: a repair notice asks once, and
+                nothing of the past is sent before the answer
+    """
+    sensor = entry.options.get(CONF_UPLOAD_SENSOR)
+    wanted = entry.options.get(CONF_UPLOAD_HISTORY)
+    if sensor and wanted is None:
+        async_create_history_issue(hass, entry.entry_id, entry.title)
+        return
+    ir.async_delete_issue(hass, DOMAIN, history_issue_id(entry.entry_id))
+    if not sensor or not wanted:
+        await async_forget(hass, entry.entry_id)
+        return
+    backfill = HistoryBackfill(hass, coordinator.client, entry_id=entry.entry_id,
+                               title=entry.title, system_id=entry.data[CONF_SYSTEM_ID],
+                               sensor=sensor)
+    await backfill.async_load()
+    coordinator.history = backfill
+    entry.async_on_unload(backfill.async_stop)
+    backfill.async_start()
+
+
 def _schedule_upload(hass: HomeAssistant, entry: SolarianceConfigEntry,
                      coordinator: SolarianceCoordinator) -> None:
     """The production upload (0.3), once an hour at UPLOAD_MINUTE past, when
     the options name an energy sensor. The second within that minute comes
-    from the entry's id, so many installations do not arrive at once."""
+    from the entry's id, so many installations do not arrive at once. An
+    upload Solariance answered lets a history backfill that waits go on."""
     sensor = entry.options.get(CONF_UPLOAD_SENSOR)
     if not sensor:
         return
@@ -96,9 +135,11 @@ def _schedule_upload(hass: HomeAssistant, entry: SolarianceConfigEntry,
     second = int(hashlib.sha256(entry.entry_id.encode()).hexdigest(), 16) % 60
 
     async def _upload(_now: datetime) -> None:
-        await async_upload(hass, coordinator.client, entry.data[CONF_SYSTEM_ID], sensor,
-                           coordinator.upload_state, dt_util.utcnow(),
-                           entry_id=entry.entry_id, title=entry.title)
+        state = await async_upload(hass, coordinator.client, entry.data[CONF_SYSTEM_ID], sensor,
+                                   coordinator.upload_state, dt_util.utcnow(),
+                                   entry_id=entry.entry_id, title=entry.title)
+        if coordinator.history is not None and state.outcome == "ok":
+            coordinator.history.async_resume()
 
     entry.async_on_unload(
         async_track_time_change(hass, _upload, minute=UPLOAD_MINUTE, second=second))
@@ -147,7 +188,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: SolarianceConfigEntry) 
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: SolarianceConfigEntry) -> None:
-    """A removed entry's repair issues go with it."""
+    """A removed entry's repair issues go with it, and so does where its
+    history backfill stood."""
     async_delete_entry_issues(hass, entry.entry_id)
+    ir.async_delete_issue(hass, DOMAIN, history_issue_id(entry.entry_id))
+    await async_forget(hass, entry.entry_id)
     ir.async_delete_issue(hass, DOMAIN, sensor_changed_issue_id(entry.entry_id))
     ir.async_delete_issue(hass, DOMAIN, token_scope_issue_id(entry.entry_id))
